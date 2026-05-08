@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<eventsList>
+    <event>
+        <id>11111111-1111-1111-1111-111111111111</id>
+        <date>2026-04-06T12:00:00.000+03:00</date>
+        <type>addItemToOrder</type>
+        <departmentId>1</departmentId>
+        <attribute><name>orderNum</name><value>100001.000000000</value><type>Decimal</type></attribute>
+        <attribute><name>orderId</name><value>aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa</value><type>Guid</type></attribute>
+        <attribute><name>dishes</name><value>1 x &gt; Пицца Маргарита</value><type>String</type></attribute>
+        <attribute><name>waiter</name><value>Официант А.</value><type>String</type></attribute>
+        <attribute><name>terminal</name><value>bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb</value><type>Terminal</type></attribute>
+    </event>
+    <event>
+        <id>22222222-2222-2222-2222-222222222222</id>
+        <date>2026-04-06T12:01:00.000+03:00</date>
+        <type>addItemToOrder</type>
+        <departmentId>1</departmentId>
+        <attribute><name>orderNum</name><value>100001.000000000</value><type>Decimal</type></attribute>
+        <attribute><name>orderId</name><value>aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa</value><type>Guid</type></attribute>
+        <attribute><name>dishes</name><value>Борщ</value><type>String</type></attribute>
+        <attribute><name>waiter</name><value>Официант А.</value><type>String</type></attribute>
+        <attribute><name>terminal</name><value>bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb</value><type>Terminal</type></attribute>
+    </event>
+</eventsList>

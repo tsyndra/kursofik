@@ -1,0 +1,63 @@
+# Рекомендуется: номенклатура iiko v2 (группы/категории по UUID).
+#   python -m src.main dump-iiko-nomenclature   — список UUID → вставить в ranks_by_group_id
+#   python -m src.main cache-products            — кеш для parse-file без сети
+# В журнале addItemToOrder нет productId, только текст блюда: сопоставление с /products/list по имени.
+# Сначала проверяется цепочка category и parent у найденного продукта; первый UUID из ranks_by_group_id задаёт курс.
+# legacy_fallback: true — если по iiko курс не определён, использовать rules ниже.
+#
+# Старый режим (только rules): nomenclature.enabled: false или ranks_by_group_id: {} без UUID.
+#
+# Rank meaning (подстройте под зал):
+#   0 — VIP (суп, салат)
+#   1 — пицца, роллы/суши/поке
+#   …
+
+rank_labels:
+  0: VIP
+  1: Курс_1
+  2: Курс_2
+  3: Курс_3
+  4: Курс_4
+
+nomenclature:
+  enabled: true
+  legacy_fallback: true
+  ranks_by_group_id: {}
+
+rules:
+  - rank: 0
+    contains:
+      - суп
+      - салат
+      - борщ
+  - rank: 1
+    contains:
+      - пицц
+      - ролл
+      - суши
+      - сет
+      - поке
+      - гункан
+  - rank: 2
+    contains:
+      - стейк
+      - котлет
+      - гарнир
+      - рис жареный
+      - лапша удон
+  - rank: 3
+    contains:
+      - картофел
+      - крыл
+      - наггет
+      - закуск
+  - rank: 4
+    contains:
+      - десерт
+      - торт
+      - морожен
+      - чизкейк
+
+# If true, dishes that match no rule are ignored in the course sequence (no false violations).
+# If false, unmapped dishes get rank null and are skipped the same way.
+ignore_unmapped: true

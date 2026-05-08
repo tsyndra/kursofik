@@ -1,0 +1,12 @@
+.env
+1.txt
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+data/
+samples/events_window.xml
+samples/*_raw.xml
+*.sqlite
+*.db
