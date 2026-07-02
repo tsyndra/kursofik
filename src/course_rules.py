@@ -26,6 +26,8 @@ def _index_entries_longest_first(dish_index: dict[str, int]) -> list[tuple[str, 
 class CourseResolver:
     rank_labels: dict[int, str]
     ignore_unmapped: bool
+    _ignore_contains: tuple[str, ...]
+    _ignore_regex: tuple[re.Pattern[str], ...]
     _rules: list[tuple[int, dict[str, Any]]]
     _dish_index: dict[str, int] | None
     """Ключи индекса по убыванию длины — для поиска вхождения ключа в строку журнала."""
@@ -45,6 +47,13 @@ class CourseResolver:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         rank_labels = {int(k): str(v) for k, v in (data.get("rank_labels") or {}).items()}
         ignore_unmapped = bool(data.get("ignore_unmapped", True))
+
+        ignore_block = data.get("ignore_dishes") or {}
+        ignore_contains_raw = ignore_block.get("contains") if isinstance(ignore_block, dict) else None
+        ignore_contains = tuple(str(x).casefold() for x in (ignore_contains_raw or []) if str(x).strip())
+        ignore_regex_raw = ignore_block.get("regex") if isinstance(ignore_block, dict) else None
+        ignore_regex = tuple(re.compile(str(p), re.IGNORECASE) for p in (ignore_regex_raw or []) if str(p).strip())
+
         rules_raw = data.get("rules") or []
         compiled: list[tuple[int, dict[str, Any]]] = []
         for r in rules_raw:
@@ -74,6 +83,8 @@ class CourseResolver:
             return cls(
                 rank_labels=rank_labels,
                 ignore_unmapped=ignore_unmapped,
+                _ignore_contains=ignore_contains,
+                _ignore_regex=ignore_regex,
                 _rules=compiled,
                 _dish_index=dish_index,
                 _index_substring=_index_entries_longest_first(dish_index),
@@ -110,12 +121,28 @@ class CourseResolver:
         return cls(
             rank_labels=rank_labels,
             ignore_unmapped=ignore_unmapped,
+            _ignore_contains=ignore_contains,
+            _ignore_regex=ignore_regex,
             _rules=compiled,
             _dish_index=None,
             _index_substring=[],
             _iiko=iiko_ctx,
             _legacy_fallback=legacy_fallback,
         )
+
+    def is_ignored(self, dish_normalized: str) -> bool:
+        """True если позицию нужно игнорировать целиком (допники, служебные строки и т.п.)."""
+        s = (dish_normalized or "").strip()
+        if not s:
+            return True
+        label = s.casefold()
+        for sub in self._ignore_contains:
+            if sub and sub in label:
+                return True
+        for rx in self._ignore_regex:
+            if rx.search(s):
+                return True
+        return False
 
     def _rank_from_dish_index(self, dish_normalized: str) -> int | None:
         if not self._dish_index:
@@ -153,6 +180,8 @@ class CourseResolver:
         return None
 
     def rank_for_dish(self, dish_normalized: str) -> int | None:
+        if self.is_ignored(dish_normalized):
+            return None
         if self._dish_index is not None:
             r = self._rank_from_dish_index(dish_normalized)
             if r is not None:

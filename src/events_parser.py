@@ -29,6 +29,31 @@ class DishEvent:
     department_id: str | None
 
 
+@dataclass(frozen=True)
+class OrderKey:
+    """Ключ заказа для группировки событий.
+
+    Предпочтительно группировать по стабильному `order_id` (если он присутствует в атрибутах события).
+    Иначе используем составной ключ, чтобы не склеивать одинаковые `orderNum` из разных точек/терминалов.
+    """
+
+    order_id: str | None
+    department_id: str | None
+    terminal: str | None
+    order_num: int | None
+
+
+def make_order_key(event: DishEvent) -> OrderKey:
+    if event.order_id:
+        return OrderKey(order_id=event.order_id, department_id=None, terminal=None, order_num=None)
+    return OrderKey(
+        order_id=None,
+        department_id=event.department_id,
+        terminal=event.terminal,
+        order_num=event.order_num,
+    )
+
+
 _QTY_PREFIX = re.compile(r"^\d+\s*x\s*>\s*", re.IGNORECASE)
 
 
@@ -140,10 +165,10 @@ def parse_dish_events(
     return events
 
 
-def group_by_order(events: list[DishEvent]) -> dict[int, list[DishEvent]]:
-    g: dict[int, list[DishEvent]] = {}
+def group_by_order(events: list[DishEvent]) -> dict[OrderKey, list[DishEvent]]:
+    g: dict[OrderKey, list[DishEvent]] = {}
     for e in events:
-        g.setdefault(e.order_num, []).append(e)
+        g.setdefault(make_order_key(e), []).append(e)
     for lst in g.values():
         lst.sort(key=lambda x: x.journal_seq)
     return g

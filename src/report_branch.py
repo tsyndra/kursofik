@@ -26,10 +26,8 @@ def branch_host_for_report(base_url: str) -> str:
 
 
 def department_ids_summary(events: list[DishEvent]) -> str | None:
-    ids = sorted({e.department_id for e in events if (e.department_id or "").strip()})
-    if not ids:
-        return None
-    return ", ".join(ids)
+    # Служебная информация; для отчёта по курсам не нужна.
+    return None
 
 
 def build_report_subtitle(base_url: str, events: list[DishEvent]) -> str:
@@ -42,5 +40,5 @@ def build_report_subtitle(base_url: str, events: list[DishEvent]) -> str:
         parts.append(host)
     ds = department_ids_summary(events)
     if ds:
-        parts.append(f"подразделения: {ds}")
+        parts.append(ds)
     return " · ".join(parts)

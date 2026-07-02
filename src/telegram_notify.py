@@ -125,7 +125,18 @@ def send_telegram_message(
             time.sleep(delay)
             delay = min(delay * 1.8, 30.0)
             continue
-        r.raise_for_status()
+        if r.status_code >= 400:
+            # Telegram часто возвращает детали ошибки в JSON: {"ok":false,"description":"..."}
+            body_txt = (r.text or "").strip()
+            try:
+                body_json = r.json()
+            except Exception:
+                body_json = None
+            raise RuntimeError(
+                f"Telegram sendMessage HTTP {r.status_code}. "
+                f"parse_mode={parse_mode!r} chat_id={chat_id!r}. "
+                f"body_json={body_json!r} body_text={body_txt[:500]!r}"
+            )
         body = r.json()
         if not body.get("ok"):
             raise RuntimeError(f"Telegram API error: {body}")
@@ -219,6 +230,8 @@ def compute_period_stats(
             parts = split_dishes_lines(ev.dish_raw)
             ev_mapped = False
             for part in parts:
+                if resolver.is_ignored(part):
+                    continue
                 total_lines += 1
                 if resolver.rank_for_dish(part) is not None:
                     mapped_lines += 1
@@ -252,6 +265,7 @@ def build_analytics_report(
     *,
     subtitle: str | None = None,
     rich: bool = False,
+    unmapped_top: list[tuple[str, int]] | None = None,
 ) -> str:
     """Второе сообщение в канал: цифры по журналу + состояние справочника блюд."""
     if not rich:
@@ -270,6 +284,10 @@ def build_analytics_report(
         lines.append(f"Заказов с ≥2 смапленными позициями (можно ловить нарушения): {stats['orders_with_chain_ge_2']}")
         lines.append(f"Событий с ≥1 смапленной строкой: {stats['mapped_events']}")
         lines.append(f"Строк без ранга: {stats['unmapped_lines']}")
+        if unmapped_top:
+            lines.append("Топ несопоставленных:")
+            for i, (name, cnt) in enumerate(unmapped_top[:10], start=1):
+                lines.append(f"  {i}. {name} — {cnt}")
         lines.append(f"Заказов с ≥1 смапленной позицией: {stats['orders_with_mapped']}")
         lines.append(f"Нарушений порядка курсов: {violations_count}")
         lines.append("────────────")
@@ -299,6 +317,12 @@ def build_analytics_report(
         f"заказов цепочка ≥2: {stats['orders_with_chain_ge_2']}"
     )
     lines_h = [line1, line2]
+    if unmapped_top:
+        parts3 = ["Не распознано блюд (топ):"]
+        for name, cnt in unmapped_top[:5]:
+            parts3.append(f"• {_h(name)} — <b>{cnt}</b>")
+        # Telegram HTML: используем переносы строк, без <br/>, чтобы не ловить ошибки парсинга entities.
+        lines_h.append("\n".join(parts3))
     if not index_meta.get("index_exists"):
         lines_h.append(f"Индекс: нет файла ({_h(str(index_meta.get('index_path', '?')))})")
     elif index_meta.get("index_read_error"):

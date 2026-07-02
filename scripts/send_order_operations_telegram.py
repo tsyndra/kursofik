@@ -30,7 +30,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from src.config import Settings, env_bool
-from src.events_parser import DishEvent, group_by_order, parse_dish_events
+from src.events_parser import DishEvent, OrderKey, group_by_order, parse_dish_events
 from src.iiko_staff import load_staff_json_override, parse_employees_xml
 from src.iiko_resto import fetch_events_and_employees_xml_for_msk_day, resolve_report_day
 from src.report_branch import branch_label_for_report, branch_host_for_report, department_ids_summary
@@ -93,7 +93,7 @@ def _resolve_report_day_arg() -> str | None:
 def build_order_operations_html(
     period_caption: str,
     day_label_msk: str,
-    by_waiter: dict[str, list[tuple[int, list]]],
+    by_waiter: dict[str, list[tuple[OrderKey, list]]],
     staff: dict[str, str],
     *,
     subtitle: str | None,
@@ -111,9 +111,11 @@ def build_order_operations_html(
     for who in sorted(by_waiter.keys(), key=lambda s: s.casefold()):
         parts.append("")
         parts.append(f"<b>Официант</b> {_h(who)}")
-        for oid, evs in sorted(by_waiter[who], key=lambda x: x[0]):
+        for oid, evs in sorted(by_waiter[who], key=lambda x: str(x[0])):
             evs = sorted(evs, key=lambda e: e.journal_seq)
-            parts.append(f"  <b>Заказ {_h(str(oid))}</b>")
+            # В отчёте человеку проще видеть привычный orderNum, даже если группировка по составному ключу.
+            on = evs[0].order_num if evs else "?"
+            parts.append(f"  <b>Заказ {_h(str(on))}</b>")
             for ev in evs:
                 t = format_event_time_msk_for_report(ev.at, report_day)
                 dish = (ev.dish_raw or "").strip()
@@ -160,12 +162,12 @@ def build_empty_after_date_filter_html(
 
 
 def _group_orders_by_waiter_name(
-    groups: dict[int, list],
+    groups: dict[OrderKey, list],
     staff: dict[str, str],
-) -> dict[str, list[tuple[int, list]]]:
+) -> dict[str, list[tuple[OrderKey, list]]]:
     """Имя официанта (из карты или UUID) → список (order_num, события)."""
-    out: dict[str, list[tuple[int, list]]] = {}
-    for oid in sorted(groups.keys()):
+    out: dict[str, list[tuple[OrderKey, list]]] = {}
+    for oid in sorted(groups.keys(), key=lambda k: str(k)):
         evs = groups[oid]
         w_raw = None
         for ev in sorted(evs, key=lambda e: e.journal_seq):
@@ -191,102 +193,108 @@ def main() -> int:
         print("Нужен IIKO_PASSWORD_SHA1 или IIKO_PASSWORD", file=sys.stderr)
         return 1
 
-    xml_text, emp_xml = fetch_events_and_employees_xml_for_msk_day(
-        settings.iiko_base_url,
-        settings.iiko_login,
-        password_sha1_hex=sha1,
-        password_plain=plain,
-        day=day,
-    )
-
-    parsed = parse_dish_events(
-        xml_text,
-        settings.event_types,
-        require_waiter_attribute=require_w,
-    )
-    # Отчёт = выгрузка за сутки отчётного дня по МСК (окно from_time/to_time); не пересекаем с календарём по <date>.
-    events = list(parsed)
-    if env_bool("ORDER_OPS_FILTER_BY_EVENT_DATE", True):
-        events = _filter_events_by_msk_day(parsed, day)
-        if not events and parsed:
-            p0, p1 = _msk_bounds(parsed)
-            print(
-                f"Предупреждение: ORDER_OPS_FILTER_BY_EVENT_DATE=1 убрал все события для {day:%d.%m.%Y} МСК.",
-                file=sys.stderr,
-            )
-            if p0 and p1:
-                print(
-                    f"  В выгрузке API: min–max по времени (МСК): {_ops_range_label(p0, p1, day)}",
-                    file=sys.stderr,
-                )
-
-    groups = group_by_order(events)
-
-    staff = parse_employees_xml(emp_xml) if emp_xml else {}
-    staff.update(load_staff_json_override(Path(staff_json)) if staff_json else {})
-    by_waiter = _group_orders_by_waiter_name(groups, staff)
-
-    explicit = (os.environ.get("IIKO_BRANCH_NAME") or os.environ.get("COURSE_REPORT_BRANCH") or "").strip()
-    sub_parts = [f"Филиал: {explicit or branch_label_for_report(settings.iiko_base_url)}"]
-    bh = branch_host_for_report(settings.iiko_base_url)
-    if bh and bh not in sub_parts[0]:
-        sub_parts.append(bh)
-    ds = department_ids_summary(events)
-    if ds:
-        sub_parts.append(f"подразделения: {ds}")
-    subtitle = " · ".join(sub_parts)
-
-    from_str = f"{day:%Y-%m-%d}T00:00:00"
-    to_str = f"{day + timedelta(days=1):%Y-%m-%d}T00:00:00"
-    caption = iiko_window_caption(from_str, to_str)
-
-    msk_now = datetime.now(ZoneInfo("Europe/Moscow")).date()
-    if day == msk_now - timedelta(days=1):
-        day_label = "вчера (МСК)"
-    elif day == msk_now:
-        day_label = "сегодня (МСК)"
-    else:
-        day_label = f"{day:%d.%m.%Y} (МСК)"
-
-    tmin, tmax = _msk_bounds(events)
-    ops_range = _ops_range_label(tmin, tmax, day) if (tmin and tmax) else None
-    if events:
-        body = build_order_operations_html(
-            caption,
-            day_label,
-            by_waiter,
-            staff,
-            subtitle=subtitle,
-            report_day=day,
-            ops_range_msk=ops_range,
-        )
-    elif env_bool("ORDER_OPS_FILTER_BY_EVENT_DATE", True) and parsed:
-        body = build_empty_after_date_filter_html(
-            caption,
-            day_label,
-            day,
-            subtitle=subtitle,
-            parsed_min_max_msk=_msk_bounds(parsed),
-        )
-    else:
-        body = build_empty_export_html(caption, day_label, subtitle=subtitle)
-
     if not settings.telegram_bot_token or not settings.telegram_chat_id:
         print("Нет TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID", file=sys.stderr)
         return 1
 
-    send_channel_digest(
-        settings.telegram_bot_token,
-        settings.telegram_chat_id,
-        body,
-        parse_mode="HTML",
-        pause_sec=0.65,
-    )
+    branches = list(settings.iiko_base_urls)
+    total_orders = 0
+    total_events = 0
+    for base_url in branches:
+        xml_text, emp_xml = fetch_events_and_employees_xml_for_msk_day(
+            base_url,
+            settings.iiko_login,
+            password_sha1_hex=sha1,
+            password_plain=plain,
+            day=day,
+        )
 
-    n_ord = sum(len(v) for v in by_waiter.values())
-    print(
-        f"Отправлено: день отчёта МСК {day:%d.%m.%Y}, официантов={len(by_waiter)}, заказов={n_ord}, событий={len(events)}"
-    )
+        parsed = parse_dish_events(
+            xml_text,
+            settings.event_types,
+            require_waiter_attribute=require_w,
+        )
+        # Отчёт = выгрузка за сутки отчётного дня по МСК (окно from_time/to_time); не пересекаем с календарём по <date>.
+        events = list(parsed)
+        if env_bool("ORDER_OPS_FILTER_BY_EVENT_DATE", True):
+            events = _filter_events_by_msk_day(parsed, day)
+            if not events and parsed:
+                p0, p1 = _msk_bounds(parsed)
+                print(
+                    f"Предупреждение: ORDER_OPS_FILTER_BY_EVENT_DATE=1 убрал все события для {day:%d.%m.%Y} МСК.",
+                    file=sys.stderr,
+                )
+                if p0 and p1:
+                    print(
+                        f"  В выгрузке API: min–max по времени (МСК): {_ops_range_label(p0, p1, day)}",
+                        file=sys.stderr,
+                    )
+
+        groups = group_by_order(events)
+
+        staff = parse_employees_xml(emp_xml) if emp_xml else {}
+        staff.update(load_staff_json_override(Path(staff_json)) if staff_json else {})
+        by_waiter = _group_orders_by_waiter_name(groups, staff)
+
+        explicit = (os.environ.get("IIKO_BRANCH_NAME") or os.environ.get("COURSE_REPORT_BRANCH") or "").strip()
+        sub_parts = [f"Филиал: {explicit or branch_label_for_report(base_url)}"]
+        bh = branch_host_for_report(base_url)
+        if bh and bh not in sub_parts[0]:
+            sub_parts.append(bh)
+        ds = department_ids_summary(events)
+        if ds:
+            sub_parts.append(f"подразделения: {ds}")
+        subtitle = " · ".join(sub_parts)
+
+        from_str = f"{day:%Y-%m-%d}T00:00:00"
+        to_str = f"{day + timedelta(days=1):%Y-%m-%d}T00:00:00"
+        caption = iiko_window_caption(from_str, to_str)
+
+        msk_now = datetime.now(ZoneInfo("Europe/Moscow")).date()
+        if day == msk_now - timedelta(days=1):
+            day_label = "вчера (МСК)"
+        elif day == msk_now:
+            day_label = "сегодня (МСК)"
+        else:
+            day_label = f"{day:%d.%m.%Y} (МСК)"
+
+        tmin, tmax = _msk_bounds(events)
+        ops_range = _ops_range_label(tmin, tmax, day) if (tmin and tmax) else None
+        if events:
+            body = build_order_operations_html(
+                caption,
+                day_label,
+                by_waiter,
+                staff,
+                subtitle=subtitle,
+                report_day=day,
+                ops_range_msk=ops_range,
+            )
+        elif env_bool("ORDER_OPS_FILTER_BY_EVENT_DATE", True) and parsed:
+            body = build_empty_after_date_filter_html(
+                caption,
+                day_label,
+                day,
+                subtitle=subtitle,
+                parsed_min_max_msk=_msk_bounds(parsed),
+            )
+        else:
+            body = build_empty_export_html(caption, day_label, subtitle=subtitle)
+
+        send_channel_digest(
+            settings.telegram_bot_token,
+            settings.telegram_chat_id,
+            body,
+            parse_mode="HTML",
+            pause_sec=0.65,
+        )
+
+        n_ord = sum(len(v) for v in by_waiter.values())
+        print(
+            f"Отправлено: {base_url}: день отчёта МСК {day:%d.%m.%Y}, официантов={len(by_waiter)}, заказов={n_ord}, событий={len(events)}"
+        )
+        total_orders += n_ord
+        total_events += len(events)
     return 0
 
 

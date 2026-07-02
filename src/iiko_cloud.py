@@ -1,12 +1,32 @@
-"""Восстановление из __pycache__ (исходник мог быть удалён)."""
+"""
+Заглушка iikoCloud.
+
+В этом проекте отчёты берут события из iikoServer (on‑prem) через `src/iiko_resto.py`.
+Модуль оставлен, чтобы импорт `src.iiko_cloud` не ломал окружение, даже если старый
+код/инструкции где‑то его упоминают.
+"""
+
 from __future__ import annotations
 
-from pathlib import Path
+from dataclasses import dataclass
+from typing import Any
 
-from ._load_pyc import expose_module, load_module_from_pyc
 
-_pyc = Path(__file__).parent / "__pycache__" / "iiko_cloud.cpython-310.pyc"
-if not _pyc.is_file():
-    raise ImportError(f"Нет {_pyc} — восстановите iiko_cloud.py вручную.")
-_ld = load_module_from_pyc(__name__, _pyc)
-expose_module(globals(), _ld)
+@dataclass(frozen=True)
+class IikoCloudConfig:
+    api_login: str
+    base_url: str = "https://api-ru.iiko.services/api/1"
+
+
+class IikoCloudClient:
+    def __init__(self, _config: IikoCloudConfig):
+        raise RuntimeError(
+            "iikoCloud не используется в этом проекте. "
+            "Используйте iikoServer REST (см. src/iiko_resto.py)."
+        )
+
+    def organizations(self) -> list[dict[str, Any]]:  # pragma: no cover
+        raise NotImplementedError
+
+    def nomenclature(self, organization_id: str) -> dict[str, Any]:  # pragma: no cover
+        raise NotImplementedError

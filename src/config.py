@@ -44,6 +44,7 @@ def _parse_secrets_txt(path: Path) -> dict[str, str]:
 @dataclass
 class Settings:
     iiko_base_url: str
+    iiko_base_urls: tuple[str, ...]
     iiko_login: str
     iiko_password: str | None
     iiko_password_sha1: str | None
@@ -70,14 +71,25 @@ class Settings:
                     os.environ.setdefault(k, v)
 
         base = os.environ.get("IIKO_BASE_URL", "").strip().rstrip("/")
+        bases_raw = os.environ.get("IIKO_BASE_URLS", "").strip()
+        bases: list[str] = []
+        if bases_raw:
+            for part in bases_raw.split(","):
+                u = part.strip().rstrip("/")
+                if u:
+                    bases.append(u)
+        if base and base not in bases:
+            bases.insert(0, base)
         login = os.environ.get("IIKO_LOGIN", "").strip()
         pw = os.environ.get("IIKO_PASSWORD", "").strip() or None
         pw_sha = os.environ.get("IIKO_PASSWORD_SHA1", "").strip().lower() or None
-        if not base or not login or (not pw and not pw_sha):
+        if (not base and not bases) or not login or (not pw and not pw_sha):
             raise ValueError(
                 "Set IIKO_BASE_URL, IIKO_LOGIN, and IIKO_PASSWORD (or IIKO_PASSWORD_SHA1), "
                 "or IIKO_SECRETS_FILE / 1.txt"
             )
+        if not base and bases:
+            base = bases[0]
 
         courses = Path(os.environ.get("COURSES_CONFIG", project_root / "config/courses.yaml"))
         if not courses.is_absolute():
@@ -95,6 +107,7 @@ class Settings:
 
         return Settings(
             iiko_base_url=base,
+            iiko_base_urls=tuple(bases or [base]),
             iiko_login=login,
             iiko_password=pw,
             iiko_password_sha1=pw_sha,
